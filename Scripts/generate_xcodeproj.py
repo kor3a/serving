@@ -27,9 +27,16 @@ DEPLOYMENT_TARGET = "17.0"
 SWIFT_VERSION = "5.0"
 MARKETING_VERSION = "1.0"
 BUILD_VERSION = "1"
+# Signing team set in Xcode; kept here so regenerating doesn't drop it.
+DEVELOPMENT_TEAM = "XT28W79782"
 
 # Files copied into the bundle rather than compiled.
 RESOURCE_SUFFIXES = {".xcassets", ".strings", ".stringsdict", ".json", ".plist"}
+# Files compiled by the Sources build phase. Core ML models belong here, not in
+# Resources: Xcode compiles them to .mlmodelc and generates a Swift class.
+SOURCE_SUFFIXES = {".swift", ".mlmodel", ".mlpackage"}
+# Directories Xcode treats as a single file rather than a group to walk into.
+PACKAGE_SUFFIXES = {".xcassets", ".mlpackage"}
 SKIP_NAMES = {".DS_Store"}
 # Info.plist is consumed by the build settings, not copied as a resource —
 # adding it to the Resources phase produces a duplicate-output error.
@@ -61,7 +68,7 @@ def collect(directory: Path, relative: str = "") -> Node:
     for entry in sorted(directory.iterdir(), key=lambda item: item.name):
         if entry.name in SKIP_NAMES:
             continue
-        if entry.is_dir() and entry.suffix not in RESOURCE_SUFFIXES:
+        if entry.is_dir() and entry.suffix not in PACKAGE_SUFFIXES:
             node.children.append(collect(entry, f"{node.path}/{entry.name}"))
         else:
             node.files.append(entry)
@@ -87,6 +94,8 @@ def file_type(path: Path) -> str:
         ".json": "text.json",
         ".strings": "text.plist.strings",
         ".md": "net.daringfireball.markdown",
+        ".mlmodel": "file.mlmodel",
+        ".mlpackage": "folder.mlpackage",
     }.get(path.suffix, "text")
 
 
@@ -158,6 +167,7 @@ def target_settings() -> dict[str, str]:
         "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
         "CODE_SIGN_STYLE": "Automatic",
         "CURRENT_PROJECT_VERSION": BUILD_VERSION,
+        "DEVELOPMENT_TEAM": DEVELOPMENT_TEAM,
         "ENABLE_PREVIEWS": "YES",
         # A checked-in Info.plist rather than a generated one, because the
         # App Transport Security exception for a local Django server is a
@@ -187,7 +197,7 @@ def generate() -> str:
     for node in walk(root):
         all_files.extend(node.files)
 
-    sources = [f for f in all_files if f.suffix == ".swift"]
+    sources = [f for f in all_files if f.suffix in SOURCE_SUFFIXES]
     resources = [f for f in all_files if is_resource(f)]
 
     project_uid = uid("project", PROJECT_NAME)
@@ -220,7 +230,7 @@ def generate() -> str:
     add("")
     add("/* Begin PBXBuildFile section */")
     for path in sources + resources:
-        phase = "Sources" if path.suffix == ".swift" else "Resources"
+        phase = "Sources" if path.suffix in SOURCE_SUFFIXES else "Resources"
         add(
             f"\t\t{uid('buildfile', rel(path))} /* {path.name} in {phase} */ = "
             f"{{isa = PBXBuildFile; fileRef = {uid('fileref', rel(path))} /* {path.name} */; }};"
